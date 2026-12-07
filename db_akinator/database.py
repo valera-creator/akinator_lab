@@ -1,6 +1,9 @@
 from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 from dotenv import load_dotenv
 import os
+
+from models import Base, Player, Game, GameStepAnswer, Question, Universe, Hero, HeroQuestion  # noqa
 
 
 def get_database_url():
@@ -15,10 +18,19 @@ def get_database_url():
     return f"mariadb+pymysql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 
 
+def create_tables():
+    # Создание таблиц (если их нет)
+    print("Создание таблиц")
+    Base.metadata.create_all(engine)
+    print("Таблицы созданы")
+
+
 engine = create_engine(
     url=get_database_url(),
-    # echo=True,
     isolation_level="READ COMMITTED",
     pool_size=10,
     max_overflow=15
 )
+
+# create_tables()
+SessionLocal = sessionmaker(bind=engine)

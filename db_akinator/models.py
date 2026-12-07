@@ -20,6 +20,7 @@ class Game(Base):
     player_id = Column(Integer, ForeignKey('players.id', ondelete="CASCADE"), nullable=False)  # удаление на уровне бд
     is_finish = Column(Boolean, nullable=False, default=False)
     is_win = Column(Boolean, nullable=False, default=False)
+    result_hero_id = Column(Integer, ForeignKey('heroes.id'), nullable=True)
 
     # связь с игроком
     players_relat = relationship("Player", back_populates="games_relat")
