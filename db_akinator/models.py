@@ -1,0 +1,85 @@
+from sqlalchemy import Column, Integer, String, ForeignKey, Boolean
+from sqlalchemy.orm import declarative_base, relationship
+
+# базовый класс
+Base = declarative_base()
+
+
+class Player(Base):
+    __tablename__ = 'players'
+    id = Column(Integer, primary_key=True, nullable=False, autoincrement=True)
+    name = Column(String(150), nullable=False)
+
+    # связь с удалением всех игр без игрока
+    games_relat = relationship("Game", back_populates="players_relat", cascade="all, delete-orphan")
+
+
+class Game(Base):
+    __tablename__ = "games"
+    id = Column(Integer, primary_key=True, nullable=False, autoincrement=True)
+    player_id = Column(Integer, ForeignKey('players.id', ondelete="CASCADE"), nullable=False)  # удаление на уровне бд
+    is_finish = Column(Boolean, nullable=False, default=False)
+    is_win = Column(Boolean, nullable=False, default=False)
+
+    # связь с игроком
+    players_relat = relationship("Player", back_populates="games_relat")
+    game_step_answer_relat = relationship("GameStepAnswer", back_populates="game_relat", cascade="all, delete-orphan")
+
+
+class GameStepAnswer(Base):
+    __tablename__ = "game_steps_answer"
+    id = Column(Integer, primary_key=True, nullable=False, autoincrement=True)
+    game_id = Column(Integer, ForeignKey('games.id', ondelete="CASCADE"), nullable=False)  # удаление на уровне бд
+    question_id = Column(Integer, ForeignKey('questions.id', ondelete="CASCADE"), nullable=False)
+    answer = Column(Boolean, nullable=False)
+
+    # связи ответа с игрой и с вопросами
+    game_relat = relationship("Game", back_populates="game_step_answer_relat")
+    question_relat = relationship("Question", back_populates="game_step_answer_relat")
+
+
+class Question(Base):
+    __tablename__ = "questions"
+    id = Column(Integer, primary_key=True, nullable=False, autoincrement=True)
+    question = Column(String(150), nullable=False)
+
+    # связь вопроса с ответами, не удаляем каскадно
+    game_step_answer_relat = relationship("GameStepAnswer", back_populates="question_relat")
+
+    # связь с таблицей HeroQuestion
+    hero_question_relat = relationship("HeroQuestion", back_populates="question_relat")
+
+
+# вселенные
+class Universe(Base):
+    __tablename__ = 'universes'
+    id = Column(Integer, primary_key=True, nullable=False)
+    name = Column(String(100), unique=True, nullable=False)  # Ведьмак, GTA
+
+    # связь с таблицей Hero
+    heroes_relat = relationship("Hero", back_populates="universe_relat")
+
+
+class Hero(Base):
+    __tablename__ = "heroes"
+    id = Column(Integer, primary_key=True, nullable=False, autoincrement=True)
+    name = Column(String(150), nullable=False)
+    media_type = Column(String(100), nullable=False)
+    universe_id = Column(Integer, ForeignKey('universes.id'))
+
+    # связь с таблицей HeroQuestion
+    hero_question_relat = relationship("HeroQuestion", back_populates="hero_relat", cascade="all, delete-orphan")
+    # связь с таблицей Universe
+    universe_relat = relationship("Universe", back_populates="heroes_relat")
+
+
+# связь многие ко многим
+class HeroQuestion(Base):
+    __tablename__ = "hero_questions"
+    hero_id = Column(Integer, ForeignKey('heroes.id', ondelete="CASCADE"), primary_key=True, nullable=False)
+    question_id = Column(Integer, ForeignKey('questions.id', ondelete="CASCADE"), primary_key=True, nullable=False)
+    answer = Column(Boolean, nullable=False)
+
+    # связи
+    hero_relat = relationship("Hero", back_populates="hero_question_relat")
+    question_relat = relationship("Question", back_populates="hero_question_relat")

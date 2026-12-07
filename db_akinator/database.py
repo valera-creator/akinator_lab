@@ -1,7 +1,6 @@
-from sqlalchemy import create_engine, URL, text
+from sqlalchemy import create_engine
 from dotenv import load_dotenv
 import os
-from sqlalchemy.orm import sessionmaker
 
 
 def get_database_url():
