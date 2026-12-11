@@ -4,16 +4,15 @@ from sqlalchemy.exc import StatementError, IntegrityError
 from make_hash_player_password import get_password_hash
 
 
-def get_all():
+def get_all_players():
     """возвращаем всех игроков"""
     session = SessionLocal()
     try:
         players = session.query(Player).all()
         return players
-
     except Exception as e:
         print(f"ошибка при получении игроков: {e}")
-        session.rollback()
+        return None
     finally:
         session.close()
 
@@ -25,11 +24,11 @@ def get_player_by_id(player_id):
         player = session.query(Player).filter(Player.id == player_id).first()
         return player
     except StatementError:
-        print(f"некорректный UUID игрока: {player_id}")
-        session.rollback()
+        print(f"некорректный id игрока: {player_id}")
+        return None
     except Exception as e:
         print(f"ошибка при получении игрока с id {player_id}: {e}")
-        session.rollback()
+        return None
     finally:
         session.close()
 
@@ -42,28 +41,36 @@ def get_player_by_login(player_login):
         return player
     except StatementError:
         print(f"некорректный логин игрока: {player_login}")
-        session.rollback()
+        return None
     except Exception as e:
         print(f"ошибка при получении игрока с логином {player_login}: {e}")
-        session.rollback()
+        return None
     finally:
         session.close()
 
 
+def _check_unique_login(session, login):
+    existing_player = session.query(Player).filter(Player.login == login).first()
+    return existing_player is None
+
+
 def create_player(name, login, password):
-    """создать игрока, хэширование пароля происходит в этой же функции"""
+    """
+    создать игрока, хэширование пароля происходит в этой же функции
+    в случае успешного создания вернется id игрока
+    """
     session = SessionLocal()
     try:
+        if not _check_unique_login(session, login):
+            print(f"Ошибка: Логин '{login}' уже занят")
+            return None
+
         password_hash = get_password_hash(password)
-        new_player = Player(
-            name=name,
-            login=login,
-            password_hash=password_hash
-        )
+        new_player = Player(name=name, login=login, password_hash=password_hash)
 
         session.add(new_player)
         session.commit()
-        return new_player
+        return new_player.id
 
     except IntegrityError:  # если логин занят
         session.rollback()
@@ -82,9 +89,8 @@ def delete_player(player_id):
     session = SessionLocal()
     try:
         player = session.query(Player).filter(Player.id == player_id).first()
-
         if not player:
-            print(f"Игрок с ID {player_id} не найден")
+            print(f"Игрок с id {player_id} не найден")
             return False
 
         session.delete(player)
