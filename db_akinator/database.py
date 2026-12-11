@@ -3,7 +3,7 @@ from sqlalchemy.orm import sessionmaker
 from dotenv import load_dotenv
 import os
 
-from models import Base, Player, Game, GameStepAnswer, Question, Universe, Hero, HeroQuestion  # noqa
+from .models import Base, Player, Game, GameStepAnswer, Question, Universe, Hero, HeroQuestion  # noqa
 
 
 def get_database_url():
@@ -22,7 +22,14 @@ def create_tables():
     # Создание таблиц (если их нет)
     print("Создание таблиц")
     Base.metadata.create_all(engine)
-    print("Таблицы созданы")
+    print("Таблицы созданы\n")
+
+
+def delete_tables():
+    # Создание таблиц (если их нет)
+    print("Удаление таблиц")
+    Base.metadata.drop_all(bind=engine)
+    print("Таблицы удалены\n")
 
 
 engine = create_engine(
@@ -32,5 +39,6 @@ engine = create_engine(
     max_overflow=15
 )
 
-# create_tables()
 SessionLocal = sessionmaker(bind=engine)
+# delete_tables()
+# create_tables()

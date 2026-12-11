@@ -1,5 +1,7 @@
 greenlet==3.5.6
+passlib==1.9.6
 PyMySQL==1.2.4
 python-dotenv==1.2.4
 SQLAlchemy==2.0.59
 typing_extensions==4.16.0
+uuid7==0.1.0

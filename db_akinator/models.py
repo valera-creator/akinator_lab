@@ -1,5 +1,7 @@
 from sqlalchemy import Column, Integer, String, ForeignKey, Boolean
 from sqlalchemy.orm import declarative_base, relationship
+from sqlalchemy.dialects.postgresql import UUID
+from uuid_extensions import uuid7
 
 # базовый класс
 Base = declarative_base()
@@ -7,17 +9,37 @@ Base = declarative_base()
 
 class Player(Base):
     __tablename__ = 'players'
-    id = Column(Integer, primary_key=True, nullable=False, autoincrement=True)
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid7,
+        nullable=False
+    )
     name = Column(String(150), nullable=False)
+    login = Column(String(150), nullable=False, unique=True)
+    password_hash = Column(String(150), nullable=False)
 
     # связь с удалением всех игр без игрока
     games_relat = relationship("Game", back_populates="players_relat", cascade="all, delete-orphan")
 
+    def __repr__(self):
+        return f"<Player(id={self.id}, name='{self.name}', login='{self.login}')>"
+
 
 class Game(Base):
     __tablename__ = "games"
-    id = Column(Integer, primary_key=True, nullable=False, autoincrement=True)
-    player_id = Column(Integer, ForeignKey('players.id', ondelete="CASCADE"), nullable=False)  # удаление на уровне бд
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid7,
+        nullable=False
+    )
+    player_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey('players.id',
+                   ondelete="CASCADE"),  # удаление на уровне бд
+        nullable=False
+    )
     is_finish = Column(Boolean, nullable=False, default=False)
     is_win = Column(Boolean, nullable=False, default=False)
     result_hero_id = Column(Integer, ForeignKey('heroes.id'), nullable=True)
@@ -29,8 +51,17 @@ class Game(Base):
 
 class GameStepAnswer(Base):
     __tablename__ = "game_steps_answer"
-    id = Column(Integer, primary_key=True, nullable=False, autoincrement=True)
-    game_id = Column(Integer, ForeignKey('games.id', ondelete="CASCADE"), nullable=False)  # удаление на уровне бд
+    id = Column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid7,
+        nullable=False
+    )
+    game_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey('games.id', ondelete="CASCADE"),
+        nullable=False
+    )
     question_id = Column(Integer, ForeignKey('questions.id', ondelete="CASCADE"), nullable=False)
     answer = Column(Boolean, nullable=False)
 
@@ -54,7 +85,7 @@ class Question(Base):
 # вселенные
 class Universe(Base):
     __tablename__ = 'universes'
-    id = Column(Integer, primary_key=True, nullable=False)
+    id = Column(Integer, primary_key=True, nullable=False, autoincrement=True)
     name = Column(String(100), unique=True, nullable=False)  # Ведьмак, GTA
 
     # связь с таблицей Hero
