@@ -56,6 +56,9 @@ def create_universe(universe_name):
         session.rollback()
         print(f"Ошибка: Вселенная '{universe_name}' уже существует")
         return None
+    except StatementError as e:
+        print(f"некорректные данные создания вселенной: {e.args[0]}")
+        return None
     except Exception as e:
         session.rollback()
         print(f"Ошибка при создании вселенной: {e}")

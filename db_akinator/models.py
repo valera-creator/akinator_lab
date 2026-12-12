@@ -49,6 +49,10 @@ class Game(Base):
     players_relat = relationship("Player", back_populates="games_relat")
     game_step_answer_relat = relationship("GameStepAnswer", back_populates="game_relat", cascade="all, delete-orphan")
 
+    def __repr__(self):
+        return f"<Game(id={self.id}, player_id={self.player_id}, is_finish={self.is_finish}, " \
+               f"is_win={self.is_win}, result_hero_id={self.result_hero_id})>"
+
 
 class GameStepAnswer(Base):
     __tablename__ = "game_steps_answer"
@@ -66,9 +70,17 @@ class GameStepAnswer(Base):
     question_id = Column(Integer, ForeignKey('questions.id', ondelete="CASCADE"), nullable=False)
     answer = Column(Boolean, nullable=False)
 
+    __table_args__ = (
+        UniqueConstraint('game_id', 'question_id', name='uq_game_question'),
+    )
+
     # связи ответа с игрой и с вопросами
     game_relat = relationship("Game", back_populates="game_step_answer_relat")
     question_relat = relationship("Question", back_populates="game_step_answer_relat")
+
+    def __repr__(self):
+        return f"<GameStepAnswer(id={self.id}, game_id={self.game_id}, " \
+               f"question_id={self.question_id}, answer={self.answer})>"
 
 
 class Question(Base):
@@ -130,3 +142,6 @@ class HeroQuestion(Base):
     # связи
     hero_relat = relationship("Hero", back_populates="hero_question_relat")
     question_relat = relationship("Question", back_populates="hero_question_relat")
+
+    def __repr__(self):
+        return f"<HeroQuestion(hero_id={self.hero_id}, question_id={self.question_id}, answer={self.answer})>"

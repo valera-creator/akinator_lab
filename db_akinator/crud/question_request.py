@@ -55,6 +55,9 @@ def create_question(question):
         session.rollback()
         print(f"Ошибка: Вопрос '{question}' уже существует")
         return None
+    except StatementError as e:
+        print(f"некорректные данные создания вопроса: {e.args[0]}")
+        return None
     except Exception as e:
         session.rollback()
         print(f"Ошибка при создании вопроса: {e}")

@@ -78,6 +78,9 @@ def create_hero(name, media_type, universe_id):
         session.rollback()
         print(f"Ошибка: {name} уже существует в этой вселенной")
         return None
+    except StatementError as e:
+        print(f"некорректные данные создания героя: {e.args[0]}")
+        return None
     except Exception as e:
         session.rollback()
         print(f"Ошибка при создании героя: {e}")

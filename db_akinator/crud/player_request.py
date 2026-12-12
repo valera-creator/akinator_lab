@@ -76,6 +76,9 @@ def create_player(name, login, password):
         session.rollback()
         print(f"Ошибка: Логин '{login}' уже занят")
         return None
+    except StatementError as e:
+        print(f"некорректные данные создания игрока: {e.args[0]}")
+        return None
     except Exception as e:
         session.rollback()
         print(f"Ошибка при создании игрока: {e}")
@@ -98,6 +101,10 @@ def delete_player(player_id):
         print(f"Игрок {player.name} удален")
         return True
 
+    except StatementError:
+        session.rollback()
+        print(f"некорректный id игрока: {player_id}")
+        return False
     except Exception as e:
         session.rollback()
         print(f"Ошибка при удалении: {e}")
