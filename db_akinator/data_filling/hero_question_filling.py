@@ -45,5 +45,8 @@ def make_hero_question_fill():
             is_created = create_hero_question(hero.id, question_id, answer)
             if is_created:
                 success_count += 1
+                print(f"связь вопрос-ответ{hero} {question_text} создана")
+            else:
+                print(f"связь вопрос-ответ{hero} {question_text} не создана")
 
     print(f"Заполнение таблицы HeroQuestion завершено.\n Успешно: {success_count}, Ошибок: {error_count} ---")
