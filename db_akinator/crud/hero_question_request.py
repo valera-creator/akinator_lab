@@ -75,3 +75,16 @@ def create_hero_question(hero_id, question_id, answer):
         return False
     finally:
         session.close()
+
+
+def get_hero_questions_by_hero(hero_id):
+    """Возвращает все связи HeroQuestion для конкретного героя."""
+    session = SessionLocal()
+    try:
+        hqs = session.query(HeroQuestion).filter(HeroQuestion.hero_id == hero_id).all()
+        return hqs
+    except Exception as e:
+        print(f"Ошибка при получении связей для героя {hero_id}: {e}")
+        return []
+    finally:
+        session.close()
