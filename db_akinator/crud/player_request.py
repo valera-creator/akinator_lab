@@ -1,5 +1,5 @@
 from db_akinator.database import SessionLocal
-from db_akinator.models import Player
+from db_akinator.models import Player, Game, GameStepAnswer
 from sqlalchemy.exc import StatementError, IntegrityError
 from make_hash_player_password import get_password_hash
 
@@ -95,6 +95,14 @@ def delete_player(player_id):
         if not player:
             print(f"Игрок с id {player_id} не найден")
             return False
+
+        # получение игр игрока
+        games = session.query(Game).filter(Game.player_id == player_id).all()
+
+        # удаление шагов игры
+        for game in games:
+            session.query(GameStepAnswer).filter(GameStepAnswer.game_id == game.id).delete()
+            session.delete(game)
 
         session.delete(player)
         session.commit()

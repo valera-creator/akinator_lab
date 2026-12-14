@@ -80,7 +80,7 @@ def play_akinator(player_id, max_questions=25, min_questions=5, confidence_thres
     guessed_hero = hero_map[best_candidate_id]
 
     print(f"\nЯ думаю, это {guessed_hero.name}! (уверенность: {best_confidence:.1%})")
-    is_correct = _ask_user(f"Это {guessed_hero.name}? (д/н)")
+    is_correct = _ask_user(f"Это {guessed_hero.name}?")
 
     if is_correct:
         game_request.finish_game(game_id, is_win=True, result_hero_id=guessed_hero.id)

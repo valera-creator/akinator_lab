@@ -1,6 +1,6 @@
 from db_akinator.database import SessionLocal
-from db_akinator.models import Game, GameStepAnswer, Player, Universe, Question, Hero, HeroQuestion
-from sqlalchemy.exc import StatementError, IntegrityError
+from db_akinator.models import Game, GameStepAnswer, Player, Universe, Hero, HeroQuestion
+from sqlalchemy.exc import StatementError
 
 
 def get_all_games():
@@ -61,6 +61,51 @@ def start_game(player_id):
         session.close()
 
 
+def _add_new_data(session, new_universe_name, new_hero_name, media_type, game_id):
+    """
+    функция создаёт новые записи вселенной, нового героя, вопрос-ответ для героя, если этих данных еще нет в бд:
+    1.1) проверить есть ли вселенная и её создать если нет
+    1.2) проверить есть ли игрок и его создать если нет
+    1.3) если персонаж новый, то вставить media_type
+    1.4) сделать таблицу связей вопрос-ответ для нового героя, восстановив по шагам игры известные связи вопрос-ответ
+    """
+    # работа со вселенной
+    universe = session.query(Universe).filter(Universe.name == new_universe_name).first()
+    if not universe:
+        universe = Universe(name=new_universe_name)
+        session.add(universe)
+        session.flush()  # id вселенной
+
+    # работа с героем
+    hero = session.query(Hero).filter(Hero.name == new_hero_name, Hero.universe_id == universe.id).first()
+    if not hero:
+        hero = Hero(
+            name=new_hero_name,
+            universe_id=universe.id,
+            media_type=media_type
+        )
+        session.add(hero)
+        session.flush()  # id героя
+
+    # работа с вопрос-ответами
+    steps = session.query(GameStepAnswer).filter(
+        GameStepAnswer.game_id == game_id
+    ).all()
+
+    # записываем с ответов игрока вопросы, для которых не было ответа до этой игры
+    existing_question_ids = {
+        hq.question_id for hq in session.query(HeroQuestion).filter(HeroQuestion.hero_id == hero.id).all()
+    }
+
+    for step in steps:
+        if step.question_id not in existing_question_ids:
+            session.add(HeroQuestion(
+                hero_id=hero.id,
+                question_id=step.question_id,
+                answer=step.answer
+            ))
+
+
 def finish_game(game_id, is_win, result_hero_id=None, new_hero_name=None, new_universe_name=None, media_type=None):
     """
     :param game_id: id игры
@@ -72,11 +117,7 @@ def finish_game(game_id, is_win, result_hero_id=None, new_hero_name=None, new_un
     :return: True если всё выполнилось иначе False
 
     1) обновить статус игры
-    2) проверить, если игрок не выиграл, то:
-    2.1) проверить есть ли вселенная и её создать если нет
-    2.2) проверить есть ли игрок и его создать если нет
-    2.3) если персонаж новый, то вставить media_type
-    2.4) сделать таблицу связей вопрос-ответ для нового героя, восстановив по шагам игры известные связи вопрос-ответ
+    2) проверить, если игрок не выиграл, то вызывается функция add_new_data с логикой добавления информации
     """
     session = SessionLocal()
     try:
@@ -89,47 +130,9 @@ def finish_game(game_id, is_win, result_hero_id=None, new_hero_name=None, new_un
 
             if is_win:  # игра закончилась и игрок угадал
                 game.result_hero_id = result_hero_id
-                return True
             else:
-                # работа со вселенной
-                universe = session.query(Universe).filter(Universe.name == new_universe_name).first()
-                if not universe:
-                    universe = Universe(name=new_universe_name)
-                    session.add(universe)
-                    session.flush()  # id вселенной
-
-                # работа с героем
-                hero = session.query(Hero).filter(Hero.name == new_hero_name, Hero.universe_id == universe.id).first()
-                if not hero:
-                    hero = Hero(
-                        name=new_hero_name,
-                        universe_id=universe.id,
-                        media_type=media_type
-                    )
-                    session.add(hero)
-                    session.flush()  # id героя
-
-                # работа с вопрос-ответами
-                steps = session.query(GameStepAnswer).filter(
-                    GameStepAnswer.game_id == game_id
-                ).all()
-
-                for step in steps:
-                    # проверяем, есть ли уже такая связь
-                    existing = session.query(HeroQuestion).filter(
-                        HeroQuestion.hero_id == hero.id,
-                        HeroQuestion.question_id == step.question_id
-                    ).first()
-
-                    if existing:
-                        existing.answer = step.answer  # обновляем
-                    else:
-                        session.add(HeroQuestion(  # добавляем новый вопрос-ответ
-                            hero_id=hero.id,
-                            question_id=step.question_id,
-                            answer=step.answer
-                        ))
-                return True
+                _add_new_data(session, new_universe_name, new_hero_name, media_type, game_id)
+        return True
 
     except ValueError as e:
         print(f"Ошибка: {e}")
