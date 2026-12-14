@@ -54,7 +54,7 @@ def _check_unique_login(session, login):
     return existing_player is None
 
 
-def create_player(name, login, password):
+def create_player(name, login, gender, password):
     """
     создать игрока, хэширование пароля происходит в этой же функции
     в случае успешного создания вернется id игрока
@@ -66,7 +66,7 @@ def create_player(name, login, password):
             return None
 
         password_hash = get_password_hash(password)
-        new_player = Player(name=name, login=login, password_hash=password_hash)
+        new_player = Player(name=name, gender=gender, login=login, password_hash=password_hash)
 
         session.add(new_player)
         session.commit()

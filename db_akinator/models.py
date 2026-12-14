@@ -3,6 +3,7 @@ from sqlalchemy.orm import declarative_base, relationship
 from sqlalchemy.dialects.postgresql import UUID
 from uuid_extensions import uuid7
 from mediatype import MediaType
+from gender import Gender
 
 # базовый класс
 Base = declarative_base()
@@ -17,6 +18,7 @@ class Player(Base):
         nullable=False
     )
     name = Column(String(150), nullable=False)
+    gender = Column(Enum(Gender), nullable=True)
     login = Column(String(150), nullable=False, unique=True)
     password_hash = Column(String(150), nullable=False)
 
@@ -24,7 +26,7 @@ class Player(Base):
     games_relat = relationship("Game", back_populates="players_relat", cascade="all, delete-orphan")
 
     def __repr__(self):
-        return f"<Player(id={self.id}, name='{self.name}', login='{self.login}')>"
+        return f"<Player(id={self.id}, name='{self.name}', gender={self.gender}, login='{self.login}')>"
 
 
 class Game(Base):
