@@ -1,202 +1,299 @@
-from db_akinator.crud import game_request, game_step_request, hero_request, question_request, hero_question_request, \
-    player_request
-from db_akinator.models import MediaType
-import math
+import os
+from flask import Flask, render_template, request, redirect, url_for, session, jsonify
+from db_akinator.crud import player_request, game_step_request
+from make_hash_player_password import verify_password
+from gender import Gender
+from mediatype import MediaType
+
+from db_akinator.crud import game_request, hero_request, question_request, hero_question_request
+from algoritm import _find_best_question, _update_weights, _get_best_candidate
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+app = Flask(__name__, template_folder=os.path.join(BASE_DIR, 'templates'))
+app.secret_key = "your_secret_key_change_me"
 
 
-def play_akinator(player_id, max_questions=25, min_questions=5, confidence_threshold=0.7):
-    """
-    Главная функция игры с плавным сужением.
+@app.route('/')
+def index():
+    return redirect(url_for('login'))
 
-    max_questions — максимум вопросов
-    min_questions — минимум вопросов перед предложением ответа
-    confidence_threshold — порог уверенности (0.0-1.0) для предложения ответа
-    """
-    print(f"Начинаем игру для игрока с ID: {player_id}")
-    player = player_request.get_player_by_id(player_id)
-    if not player:
-        print(f"Ошибка: игрока с id={player_id} не существует")
-        return False
 
-    print("=== Игра началась! ===")
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    if request.method == 'POST':
+        login_str = request.form['login']
+        password = request.form['password']
+        player = player_request.get_player_by_login(login_str)
+        if player and verify_password(password, player.password_hash):
+            session['player_id'] = str(player.id)
+            return redirect(url_for('game'))
+        return render_template('login.html', error="Неверный логин или пароль"), 401
+    return render_template('login.html')
 
-    # 1. Загружаем всех героев и их ответы
+
+def _get_gender(gender_str):
+    if gender_str:
+        try:
+            return Gender[gender_str]
+        except KeyError:
+            return None
+    return None
+
+
+@app.route('/register', methods=['GET', 'POST'])
+def register():
+    if request.method == 'POST':
+        name = request.form['name']
+        login = request.form['login']
+        password = request.form['password']
+        gender_str = request.form.get('gender')
+        gender = _get_gender(gender_str)
+
+        player_id = player_request.create_player(
+            name=name,
+            login=login,
+            password=password,
+            gender=gender
+        )
+        if player_id:
+            return redirect(url_for('login'))
+        return render_template('register.html', error="Логин уже занят"), 400
+
+    return render_template('register.html')
+
+
+@app.route('/logout')
+def logout():
+    session.clear()
+    return redirect(url_for('login'))
+
+
+@app.route('/game')
+def game():
+    if 'player_id' not in session:
+        return redirect(url_for('login'))
+    return render_template('game.html')
+
+
+@app.route('/history')
+def history():
+    if 'player_id' not in session:
+        return redirect(url_for('login'))
+    return "История игр (заглушка)"
+
+
+games_state = {}  # game_id -> состояние
+
+
+@app.route('/api/start_game', methods=['POST'])
+def api_start_game():
+    if 'player_id' not in session:
+        return jsonify({'error': 'Не авторизован'}), 401
+
+    player_id = session['player_id']
+
+    # Загружаем героев и вопросы
     all_heroes = hero_request.get_all_heroes()
     all_questions = question_request.get_all_questions()
 
     if not all_heroes or not all_questions:
-        print("Ошибка: база знаний пуста! Запустите seed.")
-        return False
+        return jsonify({'error': 'База знаний пуста'}), 500
 
-    # Создаем словарь: hero_id -> {question_id: answer}
+    # Строим словарь hero_id -> {question_id: answer}
     hero_features = {}
     for hero in all_heroes:
         hqs = hero_question_request.get_hero_questions_by_hero(hero.id)
         hero_features[hero.id] = {hq.question_id: hq.answer for hq in hqs}
 
-    # 2. Начинаем игру в БД
+    # Создаём игру в БД
     game_id = game_request.start_game(player_id)
     if not game_id:
-        return False
+        return jsonify({'error': 'Не удалось создать игру'}), 500
 
-    # 3. Инициализация весов кандидатов (все равны)
+    # Инициализируем состояние
     candidates = {hero.id: 1.0 for hero in all_heroes}
     hero_map = {hero.id: hero for hero in all_heroes}
 
-    asked_questions = set()
-    question_count = 0
+    games_state[str(game_id)] = {
+        'candidates': candidates,
+        'hero_map': hero_map,
+        'hero_features': hero_features,
+        'all_questions': all_questions,
+        'asked': set(),
+        'answers': {},
+        'question_count': 0,
+        'attempt': 0
+    }
 
-    # 4. Цикл угадывания
-    while question_count < max_questions:
-        # Проверяем, есть ли кандидат с высокой уверенностью
-        best_candidate_id, best_confidence = _get_best_candidate(candidates)
+    # Первый вопрос
+    first_question = _find_best_question(candidates, all_questions, set(), hero_features)
+    if not first_question:
+        return jsonify({'error': 'Нет вопросов в базе'}), 500
 
-        # Если уверенности достаточно И задано минимум вопросов — предлагаем ответ
-        if best_confidence >= confidence_threshold and question_count >= min_questions:
-            break
+    return jsonify({
+        'game_id': str(game_id),
+        'question': first_question.question,
+        'question_id': first_question.id,
+        'candidates_left': len(candidates),
+    })
 
-        # Иначе ищем следующий вопрос
-        best_question = _find_best_question(candidates, all_questions, asked_questions, hero_features)
 
-        if not best_question:
-            print("Не осталось подходящих вопросов.")
-            break
+@app.route('/api/answer', methods=['POST'])
+def api_answer():
+    if 'player_id' not in session:
+        return jsonify({'error': 'Не авторизован'}), 401
 
-        user_answer = _ask_user(best_question.question)
-        game_step_request.create_game_step(game_id, best_question.id, user_answer)
-        asked_questions.add(best_question.id)
-        question_count += 1
+    data = request.get_json()
+    game_id = data.get('game_id')
+    question_id = data.get('question_id')
+    answer = data.get('answer')
 
-        # ПЛАВНОЕ обновление весов (не отсечение!)
-        candidates = _update_weights(candidates, best_question.id, user_answer, hero_features)
+    if not all([game_id, question_id, answer is not None]):
+        return jsonify({'error': 'Неполные данные'}), 400
 
-        # Показываем топ-3 для отладки
-        top3 = sorted(candidates.items(), key=lambda x: x[1], reverse=True)[:3]
-        top3_names = [f"{hero_map[hid].name} ({w:.2f})" for hid, w in top3]
-        print(f"Вопрос {question_count}: Топ-3: {', '.join(top3_names)}")
+    state = games_state.get(str(game_id))
+    if not state:
+        return jsonify({'error': 'Игра не найдена'}), 404
 
-    # 5. Финал
-    best_candidate_id, best_confidence = _get_best_candidate(candidates)
-    guessed_hero = hero_map[best_candidate_id]
+    # Сохраняем шаг в БД
+    game_step_request.create_game_step(game_id, question_id, answer)
 
-    print(f"\nЯ думаю, это {guessed_hero.name}! (уверенность: {best_confidence:.1%})")
-    is_correct = _ask_user(f"Это {guessed_hero.name}?")
+    # Обновляем веса
+    state['candidates'] = _update_weights(
+        state['candidates'], question_id, answer, state['hero_features']
+    )
+    state['asked'].add(question_id)
+    state['question_count'] += 1
+
+    # Проверяем уверенность
+    best_id, confidence = _get_best_candidate(state['candidates'])
+    if confidence >= 0.7 and state['question_count'] >= 5:
+        hero = state['hero_map'][best_id]
+        return jsonify({
+            'type': 'guess',
+            'hero_name': hero.name,
+            'confidence': round(confidence * 100, 1),
+            'game_id': game_id,
+            'hero_id': hero.id,
+        })
+
+    # Следующий вопрос
+    next_question = _find_best_question(
+        state['candidates'], state['all_questions'],
+        state['asked'], state['hero_features']
+    )
+    if not next_question:
+        hero = state['hero_map'][best_id]
+        return jsonify({
+            'type': 'guess',
+            'hero_name': hero.name,
+            'confidence': round(confidence * 100, 1),
+            'game_id': game_id,
+            'hero_id': hero.id,
+        })
+
+    return jsonify({
+        'type': 'question',
+        'question': next_question.question,
+        'question_id': next_question.id,
+        'candidates_left': len([c for c, w in state['candidates'].items() if w > 0.01]),
+        'question_number': state['question_count'] + 1,
+    })
+
+
+@app.route('/api/confirm_guess', methods=['POST'])
+def api_confirm_guess():
+    if 'player_id' not in session:
+        return jsonify({'error': 'Не авторизован'}), 401
+
+    data = request.get_json()
+    game_id = data.get('game_id')
+    is_correct = data.get('is_correct')
+    hero_id = data.get('hero_id')
+
+    state = games_state.get(str(game_id))
+    if not state:
+        return jsonify({'error': 'Игра не найдена'}), 404
 
     if is_correct:
-        game_request.finish_game(game_id, is_win=True, result_hero_id=guessed_hero.id)
-        return True
-    else:
-        new_hero_name = input("Кто это был? ").strip()
-        new_universe_name = input("Из какой вселенной? ").strip()
         game_request.finish_game(
-            game_id, is_win=False,
-            new_hero_name=new_hero_name,
-            new_universe_name=new_universe_name,
-            media_type=MediaType.GAME
+            game_id=game_id,
+            is_win=True,
+            result_hero_id=hero_id,
         )
-        return False
+        games_state.pop(str(game_id), None)
+        return jsonify({'result': 'win', 'message': 'Я угадал! 🎉'})
 
+    # Не угадал — увеличиваем счётчик попыток
+    state['attempt'] += 1
+    state['candidates'][hero_id] = 0.0
 
-def _update_weights(candidates, question_id, user_answer, hero_features):
-    """
-    Плавное обновление весов кандидатов.
-    Не исключает героев, а понижает/повышает их вес.
-    """
-    new_candidates = {}
-
-    for hero_id, weight in candidates.items():
-        hero_ans = hero_features.get(hero_id, {}).get(question_id)
-
-        if hero_ans is None:
-            # Нет ответа у героя — вес не меняем (нейтрально)
-            new_candidates[hero_id] = weight
-        elif hero_ans == user_answer:
-            # Ответ совпал — увеличиваем вес
-            new_candidates[hero_id] = weight * 2.0
-        else:
-            # Ответ не совпал — уменьшаем вес (но не до нуля!)
-            new_candidates[hero_id] = weight * 0.1
-
-    # Нормализуем веса (чтобы сумма = 1.0)
-    total = sum(new_candidates.values())
+    total = sum(state['candidates'].values())
     if total > 0:
-        new_candidates = {hid: w / total for hid, w in new_candidates.items()}
+        state['candidates'] = {
+            hid: w / total for hid, w in state['candidates'].items()
+        }
 
-    return new_candidates
+    if state['attempt'] < 3:
+        next_question = _find_best_question(
+            state['candidates'], state['all_questions'],
+            state['asked'], state['hero_features']
+        )
+        if next_question:
+            return jsonify({
+                'type': 'question',
+                'question': next_question.question,
+                'question_id': next_question.id,
+                'attempt': state['attempt'] + 1,
+                'message': f'Не угадал. Попытка {state["attempt"] + 1}/3. Продолжаю...',
+            })
 
-
-def _get_best_candidate(candidates):
-    """Возвращает (hero_id, confidence) лучшего кандидата."""
-    if not candidates:
-        return None, 0.0
-
-    best_id = max(candidates, key=candidates.get)
-    return best_id, candidates[best_id]
-
-
-def _find_best_question(candidates, all_questions, asked_questions, hero_features):
-    """
-    Ищет вопрос, который лучше всего разделит кандидатов с учётом их весов.
-    """
-    best_question = None
-    best_score = -1
-
-    for q in all_questions:
-        if q.id in asked_questions:
-            continue
-
-        # Считаем взвешенные "да" и "нет"
-        yes_weight = 0.0
-        no_weight = 0.0
-        unknown_weight = 0.0
-
-        for hero_id, weight in candidates.items():
-            ans = hero_features.get(hero_id, {}).get(q.id)
-            if ans is True:
-                yes_weight += weight
-            elif ans is False:
-                no_weight += weight
-            else:
-                unknown_weight += weight
-
-        # Пропускаем вопросы, которые не делят кандидатов
-        if yes_weight == 0 or no_weight == 0:
-            continue
-
-        # Считаем энтропию с учётом весов
-        total_known = yes_weight + no_weight
-        if total_known == 0:
-            continue
-
-        p_yes = yes_weight / total_known
-        p_no = no_weight / total_known
-
-        # Энтропия Шеннона
-        entropy = 0
-        if p_yes > 0:
-            entropy -= p_yes * math.log2(p_yes)
-        if p_no > 0:
-            entropy -= p_no * math.log2(p_no)
-
-        # Штраф за большое количество "не знаю"
-        total_weight = sum(candidates.values())
-        unknown_ratio = unknown_weight / total_weight if total_weight > 0 else 0
-        score = entropy * (1 - unknown_ratio * 0.5)
-
-        if score > best_score:
-            best_score = score
-            best_question = q
-
-    return best_question
+    return jsonify({
+        'type': 'learn',
+        'message': 'Я сдаюсь! Кто это был?',
+        'game_id': game_id,
+    })
 
 
-def _ask_user(question_text):
-    """Задаёт вопрос пользователю."""
-    while True:
-        ans = input(f"{question_text} (д/н): ").lower().strip()
-        if ans in ['д', 'да', 'y', 'yes']:
-            return True
-        elif ans in ['н', 'нет', 'n', 'no']:
-            return False
-        else:
-            print("Пожалуйста, ответьте 'д' или 'н'.")
+@app.route('/api/learn_hero', methods=['POST'])
+def api_learn_hero():
+    if 'player_id' not in session:
+        return jsonify({'error': 'Не авторизован'}), 401
+
+    data = request.get_json()
+    game_id = data.get('game_id')
+    hero_name = data.get('hero_name')
+    universe_name = data.get('universe_name')
+    media_type_str = data.get('media_type')
+
+    state = games_state.get(str(game_id))
+    if not state:
+        return jsonify({'error': 'Игра не найдена'}), 404
+
+    media_map = {
+        'cartoon': MediaType.CARTOON,
+        'game': MediaType.GAME,
+    }
+    media_type = media_map.get(media_type_str, MediaType.GAME)
+
+    success = game_request.finish_game(
+        game_id=game_id,
+        is_win=False,
+        new_hero_name=hero_name,
+        new_universe_name=universe_name,
+        media_type=media_type,
+    )
+
+    if not success:
+        return jsonify({'error': 'Не удалось сохранить'}), 500
+
+    games_state.pop(str(game_id), None)
+    return jsonify({
+        'result': 'learned',
+        'message': f'Спасибо! {hero_name} добавлен в базу. В следующий раз я его угадаю!',
+    })
+
+
+if __name__ == '__main__':
+    app.run(debug=True, port=5000)

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>История игр</h2>
+<table>
+    <tr>
+        <th>Дата</th>
+        <th>Результат</th>
+        <th>Угаданный герой</th>
+    </tr>
+    {% for game in games %}
+    <tr>
+        <td>{{ game.started_at }}</td>
+        <td>{{ '✅ Победа' if game.is_win else '❌ Проигрыш' }}</td>
+        <td>{{ game.result_hero.name if game.result_hero else '-' }}</td>
+    </tr>
+    {% endfor %}
+</table>
+{% endblock %}

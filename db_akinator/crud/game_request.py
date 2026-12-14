@@ -1,3 +1,4 @@
+from click import UUID
 from db_akinator.database import SessionLocal
 from db_akinator.models import Game, GameStepAnswer, Player, Universe, Hero, HeroQuestion
 from sqlalchemy.exc import StatementError
@@ -40,6 +41,8 @@ def _player_is_exist(session, player_id):
 def start_game(player_id):
     """Создание игры. В случае успешного создания возвращается id игры"""
     session = SessionLocal()
+    if isinstance(player_id, str):
+        player_id = UUID(player_id)
     try:
         if not _player_is_exist(session, player_id):
             print(f"Ошибка: игрока с id={player_id} не существует")
@@ -119,6 +122,8 @@ def finish_game(game_id, is_win, result_hero_id=None, new_hero_name=None, new_un
     1) обновить статус игры
     2) проверить, если игрок не выиграл, то вызывается функция add_new_data с логикой добавления информации
     """
+    if isinstance(game_id, str):
+        game_id = UUID(game_id)
     session = SessionLocal()
     try:
         with session.begin():

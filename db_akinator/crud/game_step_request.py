@@ -1,3 +1,4 @@
+from click import UUID
 from db_akinator.database import SessionLocal
 from db_akinator.models import Game, GameStepAnswer, Question
 from sqlalchemy.exc import StatementError, IntegrityError
@@ -50,6 +51,8 @@ def _game_step_is_unique(session, game_id, question_id):
 
 
 def create_game_step(game_id, question_id, answer):
+    if isinstance(game_id, str):
+        game_id = UUID(game_id)
     session = SessionLocal()
     try:
         if not _game_is_exist(session, game_id):

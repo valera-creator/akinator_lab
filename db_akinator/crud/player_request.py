@@ -1,3 +1,4 @@
+from click import UUID
 from db_akinator.database import SessionLocal
 from db_akinator.models import Player, Game, GameStepAnswer
 from sqlalchemy.exc import StatementError, IntegrityError
@@ -19,6 +20,9 @@ def get_all_players():
 
 def get_player_by_id(player_id):
     """вернуть конкретного игрока по id"""
+    if isinstance(player_id, str):
+        player_id = UUID(player_id)
+
     session = SessionLocal()
     try:
         player = session.query(Player).filter(Player.id == player_id).first()

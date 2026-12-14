@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Акинатор</h2>
+<div id="game-area">
+    <button id="start-btn">Начать игру</button>
+    <div id="question-block" style="display:none;">
+        <h3 id="question-text"></h3>
+        <button onclick="sendAnswer(true)">Да</button>
+        <button onclick="sendAnswer(false)">Нет</button>
+    </div>
+    <div id="guess-block" style="display:none;">
+        <h3 id="guess-text"></h3>
+        <button onclick="confirmGuess(true)">Да, угадал!</button>
+        <button onclick="confirmGuess(false)">Нет, мимо</button>
+    </div>
+    <div id="learn-block" style="display:none;">
+        <h3>Кто это был?</h3>
+        <input type="text" id="hero-name" placeholder="Имя персонажа">
+        <input type="text" id="universe-name" placeholder="Вселенная">
+        <select id="media-type">
+            <option value="cartoon">Мультфильм</option>
+            <option value="game">Игра</option>
+        </select>
+        <button onclick="learnHero()">Добавить</button>
+    </div>
+    <div id="result-block" style="display:none;">
+        <h3 id="result-text"></h3>
+        <button onclick="location.reload()">Играть ещё</button>
+    </div>
+</div>
+
+<script>
+let currentGameId = null;
+let currentQuestionId = null;
+let currentHeroId = null;
+
+document.getElementById('start-btn').onclick = startGame;
+
+async function startGame() {
+    const res = await fetch('/api/start_game', { method: 'POST' });
+    const data = await res.json();
+    if (data.error) { alert(data.error); return; }
+
+    currentGameId = data.game_id;
+    currentQuestionId = data.question_id;
+    document.getElementById('start-btn').style.display = 'none';
+    document.getElementById('question-block').style.display = 'block';
+    document.getElementById('question-text').textContent =
+        `Вопрос 1: ${data.question}`;
+}
+
+async function sendAnswer(answer) {
+    const res = await fetch('/api/answer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            game_id: currentGameId,
+            question_id: currentQuestionId,
+            answer: answer
+        })
+    });
+    const data = await res.json();
+
+    if (data.type === 'question') {
+        currentQuestionId = data.question_id;
+        document.getElementById('question-text').textContent =
+            `Вопрос ${data.question_number}: ${data.question}`;
+    } else if (data.type === 'guess') {
+        currentHeroId = data.hero_id;
+        document.getElementById('question-block').style.display = 'none';
+        document.getElementById('guess-block').style.display = 'block';
+        document.getElementById('guess-text').textContent =
+            `Я думаю, это ${data.hero_name}? (уверенность ${data.confidence}%)`;
+    }
+}
+
+async function confirmGuess(isCorrect) {
+    const res = await fetch('/api/confirm_guess', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            game_id: currentGameId,
+            is_correct: isCorrect,
+            hero_id: currentHeroId
+        })
+    });
+    const data = await res.json();
+
+    if (data.result === 'win') {
+        document.getElementById('guess-block').style.display = 'none';
+        document.getElementById('result-block').style.display = 'block';
+        document.getElementById('result-text').textContent = data.message;
+    } else if (data.type === 'question') {
+        // Продолжаем задавать вопросы
+        currentQuestionId = data.question_id;
+        document.getElementById('guess-block').style.display = 'none';
+        document.getElementById('question-block').style.display = 'block';
+        document.getElementById('question-text').textContent =
+            `${data.message}\n\n${data.question}`;
+    } else if (data.type === 'learn') {
+        document.getElementById('guess-block').style.display = 'none';
+        document.getElementById('learn-block').style.display = 'block';
+    }
+}
+
+async function learnHero() {
+    const heroName = document.getElementById('hero-name').value;
+    const universeName = document.getElementById('universe-name').value;
+    const mediaType = document.getElementById('media-type').value;
+
+    if (!heroName || !universeName) {
+        alert('Заполни все поля');
+        return;
+    }
+
+    const res = await fetch('/api/learn_hero', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            game_id: currentGameId,
+            hero_name: heroName,
+            universe_name: universeName,
+            media_type: mediaType,
+            answers: {}
+        })
+    });
+    const data = await res.json();
+
+    document.getElementById('learn-block').style.display = 'none';
+    document.getElementById('result-block').style.display = 'block';
+    document.getElementById('result-text').textContent = data.message;
+}
+</script>
+{% endblock %}
