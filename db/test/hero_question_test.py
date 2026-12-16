@@ -446,3 +446,162 @@ def _cleanup_question_by_text(text):
         session.commit()
     finally:
         session.close()
+
+
+# ============================================================
+#  Тесты для режима переданной сессии (session=...)
+# ============================================================
+
+def test_create_hero_question_in_foreign_session():
+    """
+    Тест: создание связи в чужой транзакции (session=...).
+
+    Проверяем:
+    - create_hero_question работает в переданной сессии
+    - Не делает commit (только flush)
+    - После выхода из with session.begin() связь сохраняется в БД
+    """
+    universe_name = f"test_uni_hq_foreign_{uuid4().hex[:8]}"
+    hero_name = f"test_hero_hq_foreign_{uuid4().hex[:8]}"
+    question_text = f"test_q_hq_foreign_{uuid4().hex[:8]}"
+
+    universe_id = universe_request.create_universe(universe_name)
+    question_id = question_request.create_question(question_text)
+    hero_id = hero_request.create_hero(hero_name, MediaType.GAME, universe_id)
+    assert all([universe_id, question_id, hero_id])
+
+    session = SessionLocal()
+    try:
+        with session.begin():
+            result = hero_question_request.create_hero_question(
+                hero_id, question_id, True, session=session
+            )
+            assert result is True, "Связь должна создаться (flush)"
+
+            # Проверяем, что связь видна внутри сессии
+            hq = session.query(HeroQuestion).filter(
+                HeroQuestion.hero_id == hero_id,
+                HeroQuestion.question_id == question_id
+            ).first()
+            assert hq is not None, "Связь должна быть видна в текущей сессии"
+            assert hq.answer is True
+
+        # Транзакция закоммичена — проверяем, что связь в БД
+        check_session = SessionLocal()
+        try:
+            hq = check_session.query(HeroQuestion).filter(
+                HeroQuestion.hero_id == hero_id,
+                HeroQuestion.question_id == question_id
+            ).first()
+            assert hq is not None, "После commit связь должна быть в БД"
+        finally:
+            check_session.close()
+    finally:
+        session.close()
+        _cleanup_hero_question(hero_id, question_id)
+        _cleanup_hero(hero_id, universe_id)
+        _cleanup_question(question_id)
+        _cleanup_universe(universe_id)
+
+
+def test_create_hero_question_in_foreign_session_rollback():
+    """
+    Тест: откат транзакции откатывает и связь, созданную через session=session.
+
+    Проверяем атомарность: если внешняя транзакция откатилась,
+    связь тоже откатывается.
+    """
+    universe_name = f"test_uni_hq_rollback_{uuid4().hex[:8]}"
+    hero_name = f"test_hero_hq_rollback_{uuid4().hex[:8]}"
+    question_text = f"test_q_hq_rollback_{uuid4().hex[:8]}"
+
+    universe_id = universe_request.create_universe(universe_name)
+    question_id = question_request.create_question(question_text)
+    hero_id = hero_request.create_hero(hero_name, MediaType.GAME, universe_id)
+    assert all([universe_id, question_id, hero_id])
+
+    session = SessionLocal()
+    try:
+        try:
+            with session.begin():
+                result = hero_question_request.create_hero_question(
+                    hero_id, question_id, True, session=session
+                )
+                assert result is True
+
+                # Имитируем ошибку — транзакция должна откатиться
+                raise RuntimeError("Искусственная ошибка для теста отката")
+        except RuntimeError:
+            pass
+
+        # Проверяем, что связь НЕ сохранилась
+        check_session = SessionLocal()
+        try:
+            hq = check_session.query(HeroQuestion).filter(
+                HeroQuestion.hero_id == hero_id,
+                HeroQuestion.question_id == question_id
+            ).first()
+            assert hq is None, "После rollback связь НЕ должна быть в БД"
+        finally:
+            check_session.close()
+    finally:
+        session.close()
+        _cleanup_hero_question(hero_id, question_id)
+        _cleanup_hero(hero_id, universe_id)
+        _cleanup_question(question_id)
+        _cleanup_universe(universe_id)
+
+
+def test_create_hero_question_duplicate_in_foreign_session():
+    """
+    Тест: при дубликате в чужой сессии create_hero_question возвращает False
+    (не падает с исключением).
+
+    Это важно для _add_new_data — если связь уже есть, функция просто
+    пропускает её, а не ломает транзакцию.
+    """
+    universe_name = f"test_uni_hq_dup_foreign_{uuid4().hex[:8]}"
+    hero_name = f"test_hero_hq_dup_foreign_{uuid4().hex[:8]}"
+    question_text = f"test_q_hq_dup_foreign_{uuid4().hex[:8]}"
+
+    universe_id = universe_request.create_universe(universe_name)
+    question_id = question_request.create_question(question_text)
+    hero_id = hero_request.create_hero(hero_name, MediaType.GAME, universe_id)
+    assert all([universe_id, question_id, hero_id])
+
+    # Сначала создаём связь обычной функцией (своя сессия)
+    first = hero_question_request.create_hero_question(hero_id, question_id, True)
+    assert first is True
+
+    try:
+        # Теперь пытаемся создать такую же в чужой сессии
+        session = SessionLocal()
+        try:
+            with session.begin():
+                result = hero_question_request.create_hero_question(
+                    hero_id, question_id, False, session=session
+                )
+
+                # В чужой сессии дубликат → False (не падает!)
+                assert result is False, (
+                    "В чужой сессии при дубликате должен вернуться False"
+                )
+        finally:
+            session.close()
+
+        # Проверяем, что в БД осталась одна связь с ответом True
+        check_session = SessionLocal()
+        try:
+            hq = check_session.query(HeroQuestion).filter(
+                HeroQuestion.hero_id == hero_id,
+                HeroQuestion.question_id == question_id
+            ).first()
+            assert hq is not None
+            assert hq.answer is True, "Ответ должен остаться от первой записи"
+        finally:
+            check_session.close()
+    finally:
+        _cleanup_hero_question(hero_id, question_id)
+        _cleanup_hero(hero_id, universe_id)
+        _cleanup_question(question_id)
+        _cleanup_universe(universe_id)

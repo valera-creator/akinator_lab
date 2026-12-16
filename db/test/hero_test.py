@@ -238,3 +238,283 @@ def test_concurrent_create_different_heroes():
         finally:
             session.close()
         _cleanup_universe(universe_name)
+
+
+# тесты с передаваемой чужой сессией
+
+def test_create_hero_in_foreign_session():
+    """
+    Тест: создание героя в чужой транзакции (session=...).
+
+    Проверяем:
+    - create_hero работает в переданной сессии
+    - Не делает commit (только flush) — коммит делает внешняя транзакция
+    - После выхода из with session.begin() герой сохраняется в БД
+    """
+    universe_name = f"test_uni_foreign_{uuid4().hex[:8]}"
+    hero_name = f"test_hero_foreign_{uuid4().hex[:8]}"
+
+    universe_id = universe_request.create_universe(universe_name)
+    assert universe_id is not None
+
+    session = SessionLocal()
+    try:
+        # Начинаем внешнюю транзакцию
+        with session.begin():
+            hero_id = hero_request.create_hero(
+                hero_name, MediaType.GAME, universe_id, session=session
+            )
+            assert hero_id is not None, "Герой должен создаться (flush)"
+
+            # Проверяем, что герой виден ВНУТРИ этой же сессии
+            hero = session.query(Hero).filter(Hero.id == hero_id).first()
+            assert hero is not None, "Герой должен быть виден в текущей сессии"
+            assert hero.name == hero_name
+            assert hero.universe_id == universe_id
+
+        # Транзакция закоммичена — проверяем, что герой в БД
+        check_session = SessionLocal()
+        try:
+            hero = check_session.query(Hero).filter(Hero.id == hero_id).first()
+            assert hero is not None, "После commit герой должен быть в БД"
+            assert hero.name == hero_name
+        finally:
+            check_session.close()
+    finally:
+        session.close()
+        _cleanup_hero(hero_name, universe_id)
+        _cleanup_universe(universe_name)
+
+
+def test_create_hero_in_foreign_session_rollback():
+    """
+    Тест: откат транзакции откатывает и героя, созданного через session=session.
+
+    Проверяем атомарность: если внешняя транзакция откатилась,
+    все изменения внутри неё (включая create_hero) тоже откатываются.
+    """
+    universe_name = f"test_uni_rollback_{uuid4().hex[:8]}"
+    hero_name = f"test_hero_rollback_{uuid4().hex[:8]}"
+
+    universe_id = universe_request.create_universe(universe_name)
+    assert universe_id is not None
+
+    session = SessionLocal()
+    try:
+        try:
+            with session.begin():
+                hero_id = hero_request.create_hero(
+                    hero_name, MediaType.GAME, universe_id, session=session
+                )
+                assert hero_id is not None
+
+                # Имитируем ошибку — транзакция должна откатиться
+                raise RuntimeError("Искусственная ошибка для теста отката")
+        except RuntimeError:
+            pass  # Ожидаемое исключение
+
+        # Проверяем, что герой НЕ сохранился (транзакция откатилась)
+        check_session = SessionLocal()
+        try:
+            hero = check_session.query(Hero).filter(Hero.name == hero_name).first()
+            assert hero is None, (
+                "После rollback герой НЕ должен быть в БД"
+            )
+        finally:
+            check_session.close()
+    finally:
+        session.close()
+        _cleanup_hero(hero_name, universe_id)
+        _cleanup_universe(universe_name)
+
+
+def test_create_hero_duplicate_in_foreign_session():
+    """
+    Тест: при дубликате в чужой сессии create_hero возвращает ID существующего,
+    а не None (как в своей сессии).
+
+    Это критично для learn_new_hero — если герой уже есть,
+    функция должна продолжить работу, а не упасть.
+    """
+    universe_name = f"test_uni_dup_foreign_{uuid4().hex[:8]}"
+    hero_name = f"test_hero_dup_foreign_{uuid4().hex[:8]}"
+
+    universe_id = universe_request.create_universe(universe_name)
+    assert universe_id is not None
+
+    # Сначала создаём героя обычной функцией (своя сессия)
+    existing_id = hero_request.create_hero(hero_name, MediaType.GAME, universe_id)
+    assert existing_id is not None
+
+    try:
+        # Теперь пытаемся создать такого же в чужой сессии
+        session = SessionLocal()
+        try:
+            with session.begin():
+                result_id = hero_request.create_hero(
+                    hero_name, MediaType.GAME, universe_id, session=session
+                )
+
+                # В чужой сессии должен вернуться ID существующего, а не None!
+                assert result_id is not None, (
+                    "В чужой сессии при дубликате должен вернуться ID существующего"
+                )
+                assert result_id == existing_id, (
+                    "Должен вернуться ID того же героя"
+                )
+        finally:
+            session.close()
+    finally:
+        _cleanup_hero(hero_name, universe_id)
+        _cleanup_universe(universe_name)
+
+
+def test_create_hero_duplicate_in_own_session():
+    """
+    Тест: при дубликате в своей сессии (session=None) create_hero возвращает None.
+    Это противоположное поведение по сравнению с чужой сессией.
+    """
+    universe_name = f"test_uni_dup_own_{uuid4().hex[:8]}"
+    hero_name = f"test_hero_dup_own_{uuid4().hex[:8]}"
+
+    universe_id = universe_request.create_universe(universe_name)
+    assert universe_id is not None
+
+    # Первый вызов — успех
+    first_id = hero_request.create_hero(hero_name, MediaType.GAME, universe_id)
+    assert first_id is not None
+
+    try:
+        # Второй вызов — дубликат, должен вернуть None
+        second_id = hero_request.create_hero(hero_name, MediaType.GAME, universe_id)
+        assert second_id is None, (
+            "В своей сессии при дубликате должен вернуться None"
+        )
+    finally:
+        _cleanup_hero(hero_name, universe_id)
+        _cleanup_universe(universe_name)
+
+
+def test_atomicity_multiple_creates_in_foreign_session():
+    """
+    Тест: атомарность нескольких create_hero в одной транзакции.
+
+    Создаём 3 героев в одной транзакции.
+    Если одна из операций упадёт — все три должны откатиться.
+    """
+    universe_name = f"test_uni_atomic_{uuid4().hex[:8]}"
+    hero_name1 = f"test_hero_atomic_1_{uuid4().hex[:8]}"
+    hero_name2 = f"test_hero_atomic_2_{uuid4().hex[:8]}"
+    hero_name3 = f"test_hero_atomic_3_{uuid4().hex[:8]}"
+
+    universe_id = universe_request.create_universe(universe_name)
+    assert universe_id is not None
+
+    session = SessionLocal()
+    try:
+        try:
+            with session.begin():
+                id1 = hero_request.create_hero(
+                    hero_name1, MediaType.GAME, universe_id, session=session
+                )
+                id2 = hero_request.create_hero(
+                    hero_name2, MediaType.GAME, universe_id, session=session
+                )
+
+                assert id1 is not None and id2 is not None
+
+                # Имитируем ошибку перед третьим
+                raise RuntimeError("Ошибка перед третьим героем")
+
+                # id3 = hero_request.create_hero(hero_name3, ...)
+        except RuntimeError:
+            pass
+
+        # Проверяем, что НИ ОДИН герой не сохранился
+        check_session = SessionLocal()
+        try:
+            for name in [hero_name1, hero_name2, hero_name3]:
+                hero = check_session.query(Hero).filter(Hero.name == name).first()
+                assert hero is None, (
+                    f"Герой '{name}' не должен быть в БД после rollback"
+                )
+        finally:
+            check_session.close()
+    finally:
+        session.close()
+        _cleanup_universe(universe_name)
+
+
+def test_foreign_session_does_not_close_session():
+    """
+    Тест: при передаче сессии функция НЕ закрывает её.
+
+    Проверяем, что после вызова create_hero(session=session)
+    сессия остаётся открытой и пригодной для дальнейшей работы.
+    """
+    universe_name = f"test_uni_noclose_{uuid4().hex[:8]}"
+    hero_name1 = f"test_hero_noclose_1_{uuid4().hex[:8]}"
+    hero_name2 = f"test_hero_noclose_2_{uuid4().hex[:8]}"
+
+    universe_id = universe_request.create_universe(universe_name)
+    assert universe_id is not None
+
+    session = SessionLocal()
+    try:
+        with session.begin():
+            # Вызываем create_hero в чужой сессии
+            hero_id = hero_request.create_hero(
+                hero_name1, MediaType.GAME, universe_id, session=session
+            )
+            assert hero_id is not None
+
+            # Проверяем, что сессия всё ещё жива — делаем ещё один запрос
+            hero = session.query(Hero).filter(Hero.id == hero_id).first()
+            assert hero is not None, (
+                "Сессия должна оставаться открытой после create_hero"
+            )
+
+            # Создаём ещё одного героя в той же сессии
+            id2 = hero_request.create_hero(
+                hero_name2, MediaType.GAME, universe_id, session=session
+            )
+            assert id2 is not None, (
+                "Сессия должна позволять делать новые операции"
+            )
+    finally:
+        session.close()
+        _cleanup_hero(hero_name1, universe_id)
+        _cleanup_hero(hero_name2, universe_id)
+        _cleanup_universe(universe_name)
+
+
+def test_foreign_session_unknown_universe_raises():
+    """
+    Тест: в чужой сессии при несуществующей вселенной
+    create_hero пробрасывает ValueError, а не возвращает None.
+
+    Это важно для learn_new_hero — чтобы внешняя транзакция
+    могла корректно обработать ошибку и сделать rollback.
+    """
+    universe_name = f"test_uni_unknown_{uuid4().hex[:8]}"
+    hero_name = f"test_hero_unknown_{uuid4().hex[:8]}"
+
+    fake_universe_id = 10 ** 7  # ID, который не существует
+
+    session = SessionLocal()
+    try:
+        error_caught = False
+        try:
+            with session.begin():
+                hero_request.create_hero(
+                    hero_name, MediaType.GAME, fake_universe_id, session=session
+                )
+        except ValueError as e:
+            error_caught = True
+            assert "не существует" in str(e).lower() or "universe" in str(e).lower()
+
+        assert error_caught, (
+            "В чужой сессии при несуществующей вселенной должно быть исключение"
+        )
+    finally:
+        session.close()

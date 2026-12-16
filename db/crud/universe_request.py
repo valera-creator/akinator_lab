@@ -37,31 +37,60 @@ def _check_unique_universe_name(session, name):
     return existing_universe is None
 
 
-def create_universe(universe_name):
+def create_universe(universe_name, session=None):
     """
     создание вселенной по имени
     в случае успешного создания возвращает id вселенной
+
+    режимы работы:
+    - session=None: создаёт свою сессию, делает commit, закрывает.
+      Если вселенная уже существует — вернёт None (ошибка).
+    - session не None: работает в чужой транзакции, только flush.
+      Если вселенная уже существует — вернёт её id (для learn_new_hero).
+      При ошибке — пробрасывает исключение дальше.
     """
-    session = SessionLocal()
+    is_own_session = session is None
+
+    if is_own_session:
+        session = SessionLocal()
     try:
-        if not _check_unique_universe_name(session, universe_name):
-            print(f"Ошибка: вселенная '{universe_name}' уже существует")
-            return None
+        existing = session.query(Universe).filter(Universe.name == universe_name).first()  # проверка существования
+        if existing:
+            if is_own_session:  # ошибка, если локальная сессия - дубликат
+                print(f"Ошибка: вселенная '{universe_name}' уже существует")
+                return None
+            else:  # передаваемая сессия, возвращаем id существующей вселенной
+                return existing.id
 
         new_universe = Universe(name=universe_name)
         session.add(new_universe)
-        session.commit()
+        if is_own_session:  # сессия локальная
+            session.commit()
+        else:  # если сессия передана
+            session.flush()
         return new_universe.id
-    except IntegrityError:  # если вселенная существует
-        session.rollback()
+
+    except IntegrityError:  # между проверкой и вставкой кто-то создал вселенную
         print(f"Ошибка: Вселенная '{universe_name}' уже существует")
-        return None
+        if is_own_session:  # откат только если работа в локальной сессии
+            session.rollback()
+            return None
+        else:
+            raise
     except StatementError as e:
-        print(f"некорректные данные создания вселенной: {e.args[0]}")
-        return None
+        print(f"Некорректные данные создания вселенной: {e.args[0]}")
+        if is_own_session:
+            session.rollback()
+            return None
+        else:
+            raise
     except Exception as e:
-        session.rollback()
         print(f"Ошибка при создании вселенной: {e}")
-        return None
+        if is_own_session:
+            session.rollback()
+            return None
+        else:
+            raise
     finally:
-        session.close()
+        if is_own_session:  # закрываем только свою сессию (если передаваемая, то не трогаем)
+            session.close()

@@ -1,4 +1,4 @@
-from click import UUID
+from uuid import UUID
 from db.database import SessionLocal
 from db.models import Player, Game, GameStepAnswer
 from sqlalchemy.exc import StatementError, IntegrityError

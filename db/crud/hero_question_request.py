@@ -44,37 +44,85 @@ def _check_exists_question(session, question_id):
     return existing_question is not None
 
 
-def create_hero_question(hero_id, question_id, answer):
+def create_hero_question(hero_id, question_id, answer, session=None):
     """
-        создать вопрос-героя
-        в случае успешного создания вернется True, иначе False
-        """
-    session = SessionLocal()
+    создать связь герой-вопрос
+    в случае успешного создания вернется True, иначе False
+
+    режимы работы:
+    - session=None: создаёт свою сессию, делает commit, закрывает.
+      Если связь уже существует — вернёт False (ошибка).
+    - session не None: работает в чужой транзакции, только flush.
+      Если связь уже существует — вернёт False (игнорируем дубликат).
+      При ошибке — пробрасывает исключение дальше.
+    """
+
+    is_own_session = session is None
+    if is_own_session:
+        session = SessionLocal()
+
     try:
+        # проверка существования героя
         if not _check_exists_hero(session, hero_id):
             print(f"Ошибка: героя с id={hero_id} не существует")
-            return False
+            if is_own_session:
+                return False
+            else:
+                raise ValueError(f"Герой с id={hero_id} не существует")
+
+        # проверка существования вопроса
         if not _check_exists_question(session, question_id):
             print(f"Ошибка: вопроса с id={question_id} не существует")
-            return False
+            if is_own_session:
+                return False
+            else:
+                raise ValueError(f"Вопрос с id={question_id} не существует")
+
+        # проверка существования связи
+        existing = session.query(HeroQuestion).filter(
+            HeroQuestion.hero_id == hero_id,
+            HeroQuestion.question_id == question_id
+        ).first()
+        if existing:
+            if is_own_session:
+                print(f"Ошибка: для героя с id={hero_id} уже существует вопрос с id={question_id}")
+                return False
+            else:  # в чужой сессии дубликат — просто игнорируем
+                return False
+
         new_hero_question = HeroQuestion(hero_id=hero_id, question_id=question_id, answer=answer)
         session.add(new_hero_question)
-        session.commit()
+
+        if is_own_session:  # своя сессия — фиксируем изменения
+            session.commit()
+        else:  # чужая сессия — только flush
+            session.flush()
         return True
 
-    except IntegrityError:  # если такой вопрос-герой из вселенной существует
-        session.rollback()
+    except IntegrityError:  # между проверкой и вставкой кто-то создал связь
         print(f"Ошибка: для героя с id={hero_id} уже существует вопрос с id={question_id}")
-        return False
+        if is_own_session:
+            session.rollback()
+            return False
+        else:
+            raise
     except StatementError as e:
-        print(f"некорректные данные создания вопрос-героя: {e.args[0]}")
-        return None
+        print(f"Некорректные данные создания связи: {e.args[0]}")
+        if is_own_session:
+            session.rollback()
+            return False
+        else:
+            raise
     except Exception as e:
-        session.rollback()
         print(f"Ошибка при создании связи вопрос-героя: {e}")
-        return False
+        if is_own_session:
+            session.rollback()
+            return False
+        else:
+            raise
     finally:
-        session.close()
+        if is_own_session:  # закрываем только свою сессию (чужую не трогаем)
+            session.close()
 
 
 def get_hero_questions_by_hero(hero_id):

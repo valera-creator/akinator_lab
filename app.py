@@ -93,11 +93,17 @@ def api_start_game():
     if not all_heroes or not all_questions:
         return jsonify({'error': 'База знаний пуста'}), 500
 
+    # Загружаем ВСЕ связи герой-вопрос ОДНИМ запросом
+    all_hqs = hero_question_request.get_all_hero_question()
+    if all_hqs is None:
+        return jsonify({'error': 'Ошибка загрузки связей'}), 500
+
     # Строим словарь hero_id -> {question_id: answer}
     hero_features = {}
-    for hero in all_heroes:
-        hqs = hero_question_request.get_hero_questions_by_hero(hero.id)
-        hero_features[hero.id] = {hq.question_id: hq.answer for hq in hqs}
+    for hq in all_hqs:
+        if hq.hero_id not in hero_features:
+            hero_features[hq.hero_id] = {}
+        hero_features[hq.hero_id][hq.question_id] = hq.answer
 
     # Создаём игру в БД
     game_id = game_request.start_game(player_id)
@@ -268,11 +274,11 @@ def api_learn_hero():
         'cartoon': MediaType.CARTOON,
         'game': MediaType.GAME,
     }
-    media_type = media_map.get(media_type_str, MediaType.GAME)
+    game_request.finish_game(game_id=game_id, is_win=False)
 
-    success = game_request.finish_game(
+    media_type = media_map.get(media_type_str, MediaType.GAME)
+    success = game_request.learn_new_hero(
         game_id=game_id,
-        is_win=False,
         new_hero_name=hero_name,
         new_universe_name=universe_name,
         media_type=media_type,
@@ -298,20 +304,33 @@ def history():
     if not player:
         return redirect(url_for('login'))
 
-    games_player = game_request.get_games_by_player(player_id)
-    games = sorted(games_player, key=lambda g: g.id, reverse=True)
+    # 1 запрос — все игры игрока (уже отсортированы по убыванию ID в get_games_by_player)
+    games = game_request.get_games_by_player(player_id)
+
+    # Собираем ID героев из выигранных игр (без запросов к БД)
+    hero_ids = {
+        game.result_hero_id
+        for game in games
+        if game.is_win and game.result_hero_id is not None
+    }
+
+    # все нужные герои сразу
+    heroes_map = hero_request.get_heroes_by_ids(hero_ids) if hero_ids else {}
+
+    # формируем данные для шаблона
     history_data = []
     for game in games:
         hero_name = None
-        if game.is_win:
-            hero = hero_request.get_hero_by_id(game.result_hero_id)
+        if game.is_win and game.result_hero_id:
+            hero = heroes_map.get(game.result_hero_id)  # из словаря, без запроса
             if hero:
                 hero_name = hero.name
+
         history_data.append({
             'id': game.id,
             'is_win': game.is_win,
             'is_finish': game.is_finish,
-            'steps_count': len(game_request.get_steps_by_game_id(game.id)),
+            'steps_count': game_request.count_steps_by_game_id(game.id),
             'hero_name': hero_name,
         })
 
