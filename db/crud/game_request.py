@@ -1,6 +1,6 @@
 from click import UUID
-from db_akinator.database import SessionLocal
-from db_akinator.models import Game, GameStepAnswer, Player, Universe, Hero, HeroQuestion
+from db.database import SessionLocal
+from db.models import Game, GameStepAnswer, Player, Universe, Hero, HeroQuestion
 from sqlalchemy.exc import StatementError
 
 
@@ -174,5 +174,48 @@ def delete_game(game_id):
         session.rollback()
         print(f"Ошибка при удалении игры: {e}")
         return False
+    finally:
+        session.close()
+
+
+def get_games_by_player(player_id):
+    """Возвращает все игры игрока (от новых к старым)."""
+    session = SessionLocal()
+    try:
+        if isinstance(player_id, str):
+            player_id = UUID(player_id)
+        games = (
+            session.query(Game)
+            .filter(Game.player_id == player_id)
+            .order_by(Game.id.desc())
+            .all()
+        )
+        return games
+    except StatementError:
+        print(f"Некорректный id игрока: {player_id}")
+        return []
+    except Exception as e:
+        print(f"Ошибка при получении игр игрока {player_id}: {e}")
+        return []
+    finally:
+        session.close()
+
+
+def get_steps_by_game_id(game_id):
+    """Возвращает список всех шагов (GameStepAnswer) для конкретной игры."""
+    session = SessionLocal()
+    try:
+        if isinstance(game_id, str):
+            game_id = UUID(game_id)
+        steps = session.query(GameStepAnswer).filter(
+            GameStepAnswer.game_id == game_id
+        ).all()
+        return steps
+    except StatementError:
+        print(f"Некорректный id игры: {game_id}")
+        return []
+    except Exception as e:
+        print(f"Ошибка при получении шагов игры {game_id}: {e}")
+        return []
     finally:
         session.close()

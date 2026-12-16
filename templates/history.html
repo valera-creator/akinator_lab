@@ -1,18 +1,40 @@
 {% extends "base.html" %}
+
 {% block content %}
-<h2>История игр</h2>
-<table>
-    <tr>
-        <th>Дата</th>
-        <th>Результат</th>
-        <th>Угаданный герой</th>
-    </tr>
-    {% for game in games %}
-    <tr>
-        <td>{{ game.started_at }}</td>
-        <td>{{ '✅ Победа' if game.is_win else '❌ Проигрыш' }}</td>
-        <td>{{ game.result_hero.name if game.result_hero else '-' }}</td>
-    </tr>
-    {% endfor %}
-</table>
+<h1>История ваших игр</h1>
+
+{% if games %}
+    <table border="1" cellpadding="8">
+        <thead>
+            <tr>
+                <th>Номер игры</th>
+                <th>Результат</th>
+                <th>Попыток (вопросов)</th>
+                <th>Отгаданный герой</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for game in games %}
+                <tr>
+                    <td>{{ loop.index }}</td>
+                    <td>
+                        {% if not game.is_finish %}
+                            Не завершена
+                        {% elif game.is_win %}
+                            ✅ Угадано
+                        {% else %}
+                            ❌ Не угадано
+                        {% endif %}
+                    </td>
+                    <td>{{ game.steps_count }}</td>
+                    <td>{{ game.hero_name or '' }}</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% else %}
+    <p>Вы ещё не сыграли ни одной игры.</p>
+{% endif %}
+
+<p><a href="{{ url_for('game') }}">Играть</a></p>
 {% endblock %}

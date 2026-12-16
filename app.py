@@ -1,11 +1,11 @@
 import os
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify
-from db_akinator.crud import player_request, game_step_request
+from db.crud import player_request, game_step_request
 from make_hash_player_password import verify_password
 from gender import Gender
 from mediatype import MediaType
 
-from db_akinator.crud import game_request, hero_request, question_request, hero_question_request
+from db.crud import game_request, hero_request, question_request, hero_question_request
 from algoritm import _find_best_question, _update_weights, _get_best_candidate
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -74,13 +74,6 @@ def game():
     if 'player_id' not in session:
         return redirect(url_for('login'))
     return render_template('game.html')
-
-
-@app.route('/history')
-def history():
-    if 'player_id' not in session:
-        return redirect(url_for('login'))
-    return "История игр (заглушка)"
 
 
 games_state = {}  # game_id -> состояние
@@ -295,5 +288,31 @@ def api_learn_hero():
     })
 
 
-if __name__ == '__main__':
-    app.run(debug=True, port=5000)
+@app.route('/history')
+def history():
+    if 'player_id' not in session:
+        return redirect(url_for('login'))
+
+    player_id = session['player_id']
+    player = player_request.get_player_by_id(player_id)
+    if not player:
+        return redirect(url_for('login'))
+
+    games_player = game_request.get_games_by_player(player_id)
+    games = sorted(games_player, key=lambda g: g.id, reverse=True)
+    history_data = []
+    for game in games:
+        hero_name = None
+        if game.is_win:
+            hero = hero_request.get_hero_by_id(game.result_hero_id)
+            if hero:
+                hero_name = hero.name
+        history_data.append({
+            'id': game.id,
+            'is_win': game.is_win,
+            'is_finish': game.is_finish,
+            'steps_count': len(game_request.get_steps_by_game_id(game.id)),
+            'hero_name': hero_name,
+        })
+
+    return render_template('history.html', games=history_data)

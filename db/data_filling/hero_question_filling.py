@@ -1,6 +1,6 @@
-from db_akinator.crud.hero_question_request import create_hero_question
-from db_akinator.crud.question_request import get_all_questions
-from db_akinator.crud.hero_request import get_hero_by_name
+from db.crud.hero_question_request import create_hero_question
+from db.crud.question_request import get_all_questions
+from db.crud.hero_request import get_hero_by_name
 import json
 
 

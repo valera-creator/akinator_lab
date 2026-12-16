@@ -5,7 +5,7 @@ from sqlalchemy import pool
 
 import os
 from dotenv import load_dotenv
-from db_akinator.models import Base, Player, Game, GameStepAnswer, Question, Universe, Hero, HeroQuestion  # noqa
+from db.models import Base, Player, Game, GameStepAnswer, Question, Universe, Hero, HeroQuestion  # noqa
 
 from alembic import context
 

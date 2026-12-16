@@ -1,5 +1,5 @@
-from db_akinator.crud.hero_request import create_hero
-from db_akinator.crud.universe_request import get_all_universes
+from db.crud.hero_request import create_hero
+from db.crud.universe_request import get_all_universes
 from mediatype import MediaType
 
 

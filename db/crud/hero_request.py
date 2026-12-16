@@ -1,5 +1,5 @@
-from db_akinator.database import SessionLocal
-from db_akinator.models import Hero, Universe
+from db.database import SessionLocal
+from db.models import Hero, Universe
 from sqlalchemy.exc import StatementError, IntegrityError
 
 
@@ -33,7 +33,7 @@ def get_hero_by_id(hero_id):
 
 
 def get_hero_by_name(name):
-    """вернуть конкретного героя по логину"""
+    """вернуть конкретного героя по имени, не рекомендуется использовать её, нужна как отладочная была"""
     session = SessionLocal()
     try:
         hero = session.query(Hero).filter(Hero.name == name).first()

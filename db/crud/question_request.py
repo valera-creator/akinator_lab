@@ -1,5 +1,5 @@
-from db_akinator.database import SessionLocal
-from db_akinator.models import Question
+from db.database import SessionLocal
+from db.models import Question
 from sqlalchemy.exc import IntegrityError, StatementError
 
 

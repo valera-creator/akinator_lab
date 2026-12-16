@@ -1,6 +1,6 @@
 from click import UUID
-from db_akinator.database import SessionLocal
-from db_akinator.models import Player, Game, GameStepAnswer
+from db.database import SessionLocal
+from db.models import Player, Game, GameStepAnswer
 from sqlalchemy.exc import StatementError, IntegrityError
 from make_hash_player_password import get_password_hash
 

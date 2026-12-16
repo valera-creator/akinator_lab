@@ -1,4 +1,4 @@
-from db_akinator.crud.universe_request import create_universe
+from db.crud.universe_request import create_universe
 
 
 def make_universe_fill():

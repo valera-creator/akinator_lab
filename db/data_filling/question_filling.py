@@ -1,4 +1,4 @@
-from db_akinator.crud.question_request import create_question
+from db.crud.question_request import create_question
 
 
 def make_question_fill():

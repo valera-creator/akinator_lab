@@ -1,6 +1,6 @@
-from db_akinator.crud import game_request, game_step_request, hero_request, question_request, hero_question_request, \
+from db.crud import game_request, game_step_request, hero_request, question_request, hero_question_request, \
     player_request
-from db_akinator.models import MediaType
+from db.models import MediaType
 import math
 
 
